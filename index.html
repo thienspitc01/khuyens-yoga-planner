@@ -189,8 +189,9 @@ async function loadCloudData(){
    const {error:upErr}=await cloudClient.from('yoga_planner_data').upsert({user_id:cloudUser.id,app_data:data,updated_at:new Date().toISOString()},{onConflict:'user_id'});if(upErr)throw upErr;
   }
   setCloudStatus('Đã đồng bộ',true);
- }catch(err){console.error('Supabase load:',err);setCloudStatus('Lỗi đồng bộ',true);showCloudMessage('Không tải/lưu được dữ liệu: '+(err.message||'Kiểm tra SQL và quyền RLS trong Supabase.'))}
+ }catch(err){console.error('Supabase load:',err);setCloudStatus('Lỗi đồng bộ',true);showCloudMessage('Đăng nhập được nhưng đồng bộ thất bại: '+(err.message||'Kiểm tra SQL và quyền RLS trong Supabase.'));return false}
  finally{cloudLoading=false}
+ return true;
 }
 async function syncCloudNow(){
  if(!cloudClient||!cloudUser||cloudLoading)return;
@@ -208,7 +209,7 @@ async function cloudLogin(signUp=false){
   const result=signUp?await cloudClient.auth.signUp({email,password}):await cloudClient.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
   if(signUp&&!result.data.session){showCloudMessage('Đã tạo tài khoản. Hãy mở email xác nhận nếu Supabase yêu cầu, sau đó đăng nhập.');return}
-  cloudUser=result.data.user;await loadCloudData();$('cloudSignedOut').hidden=true;$('cloudSignedIn').hidden=false;$('cloudAccountLabel').textContent='Đang đăng nhập: '+cloudUser.email;showCloudMessage('Đăng nhập thành công.');
+  cloudUser=result.data.user;const synced=await loadCloudData();$('cloudSignedOut').hidden=true;$('cloudSignedIn').hidden=false;$('cloudAccountLabel').textContent='Đang đăng nhập: '+cloudUser.email;if(synced)showCloudMessage('Đăng nhập và đồng bộ dữ liệu thành công.');
  }catch(err){showCloudMessage(err.message||'Không thể đăng nhập.')}
 }
 
