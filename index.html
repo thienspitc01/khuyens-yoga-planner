@@ -206,14 +206,24 @@ async function syncCloudNow(){
  if(cloudLoading||cloudSyncInFlight){scheduleCloudSync(1200);return false}
  cloudSyncInFlight=true;
  try{
+  data.times=times.slice();
+  const snapshot=JSON.stringify(data);
+  const stamp=new Date().toISOString();
   setCloudStatus('Đang lưu lên đám mây…',true);
-  const {error}=await cloudClient.from('yoga_planner_data').upsert({user_id:cloudUser.id,app_data:data,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  const {error}=await cloudClient.from('yoga_planner_data').upsert({user_id:cloudUser.id,app_data:JSON.parse(snapshot),updated_at:stamp},{onConflict:'user_id'});
   if(error)throw error;
-  setCloudStatus('Đã lưu trên đám mây',true);showCloudMessage('Dữ liệu đã được lưu và đồng bộ.');
+  const {data:check,error:readError}=await cloudClient.from('yoga_planner_data').select('app_data,updated_at').eq('user_id',cloudUser.id).maybeSingle();
+  if(readError)throw readError;
+  if(!check||JSON.stringify(check.app_data?.times||[])!==JSON.stringify(data.times)){
+   throw new Error('Máy chủ chưa trả về đúng danh sách khung giờ vừa lưu. Dữ liệu chưa được xác minh.');
+  }
+  localStorage.setItem('kyoga-local-updated-at',check.updated_at||stamp);
+  setCloudStatus('Đã xác minh dữ liệu trên đám mây',true);
+  showCloudMessage('Đã lưu và đọc kiểm tra thành công trên Supabase.');
   return true;
  }catch(err){
-  console.error('Supabase sync:',err);setCloudStatus('Lỗi lưu dữ liệu',true);
-  showCloudMessage('Không lưu được lên đám mây: '+(err.message||'Kiểm tra kết nối và quyền truy cập.'));
+  console.error('Supabase sync/readback:',err);setCloudStatus('Lỗi xác minh lưu dữ liệu',true);
+  showCloudMessage('Chưa xác minh được dữ liệu trên Supabase: '+(err.message||'Kiểm tra kết nối và quyền truy cập.'));
   return false;
  }finally{cloudSyncInFlight=false}
 }
@@ -277,7 +287,7 @@ const DEFAULT_LOGO='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCA
 function loadSettings(){let s=data.settings||{};[['studioName','studio'],['scheduleTitle','title'],['phone','phone'],['zalo','zalo'],['email','email'],['address','address'],['footerText','footer']].forEach(([a,b])=>$(a).value=s[b]||'');$('logoPreview').src=s.logo||DEFAULT_LOGO;renderTimeEditor();}
 function renderTimeEditor(){$('timeEditor').innerHTML=times.map((tm,i)=>'<div class="field"><label>Khung giờ '+(i+1)+'</label><input class="time-edit-input" data-time-index="'+i+'" value="'+esc(tm)+'" placeholder="Ví dụ: 05:10 - 06:10"></div>').join('')}
 $('addTimeSlot').onclick=()=>{times.push('');renderTimeEditor();$('timeEditor').lastElementChild?.querySelector('input')?.focus()};
-$('saveTimes').onclick=async()=>{let inputs=[...document.querySelectorAll('.time-edit-input')];let updated=inputs.map(x=>x.value.trim());if(updated.some(x=>!x)){alert('Vui lòng nhập đầy đủ tất cả khung giờ.');return}if(new Set(updated.map(x=>x.toLowerCase())).size!==updated.length){alert('Các khung giờ không được trùng nhau.');return}times=updated;save();renderSchedule();if(cloudUser){clearTimeout(cloudSyncTimer);const ok=await syncCloudNow();alert(ok?'Đã lưu khung giờ trên thiết bị và Supabase.':'Đã lưu trên thiết bị nhưng chưa lưu được lên Supabase. Anh kiểm tra trạng thái đồng bộ phía trên.')}else{alert('Đã lưu trên thiết bị. Vui lòng đăng nhập để đồng bộ giữa các thiết bị.')}};
+$('saveTimes').onclick=async()=>{let inputs=[...document.querySelectorAll('.time-edit-input')];let updated=inputs.map(x=>x.value.trim());if(updated.some(x=>!x)){alert('Vui lòng nhập đầy đủ tất cả khung giờ.');return}if(new Set(updated.map(x=>x.toLowerCase())).size!==updated.length){alert('Các khung giờ không được trùng nhau.');return}times=updated.slice();data.times=updated.slice();save();renderSchedule();if(cloudUser){clearTimeout(cloudSyncTimer);const ok=await syncCloudNow();alert(ok?'Đã lưu và xác minh khung giờ trên Supabase.':'Chưa xác minh được dữ liệu trên Supabase. Anh xem thông báo chi tiết ở trạng thái đồng bộ; chưa nên refresh.')}else{alert('Đã lưu trên thiết bị. Vui lòng đăng nhập để đồng bộ giữa các thiết bị.')}};
 $('saveSettings').onclick=()=>{let old=data.settings||{};data.settings={...old,studio:$('studioName').value,title:$('scheduleTitle').value,phone:$('phone').value,zalo:$('zalo').value,email:$('email').value,address:$('address').value,footer:$('footerText').value};save();alert('Đã lưu thông tin.');};
 $('logoUpload').onchange=async e=>{let f=e.target.files[0];if(!f)return;if(f.size>2*1024*1024){alert('Logo tối đa 2 MB.');e.target.value='';return}let r=new FileReader();r.onload=()=>{$('logoPreview').src=r.result;data.settings.logo=r.result;save()};r.readAsDataURL(f)};
 $('resetLogo').onclick=()=>{$('logoPreview').src=DEFAULT_LOGO;data.settings.logo=DEFAULT_LOGO;save();$('logoUpload').value=''};
